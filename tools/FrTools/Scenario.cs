@@ -19,7 +19,7 @@ namespace FrTools;
 ///     { "do": "menu", "path": ["表示(V)", "リネーム(R)"] },
 ///     { "do": "click", "target": "id:1025" },
 ///     { "do": "toggle", "target": "id:1025", "on": true },
-///     { "do": "setText", "target": "id:1010", "text": "*.jpg" },
+///     { "do": "setText", "target": "id:1010", "text": "*.jpg" },   // text の {fixtures} は .work\fixtures のフルパスになる
 ///     { "do": "select", "target": "id:1146", "item": "コピー" },
 ///     { "do": "key", "keys": ["CONTROL", "A"] },
 ///     { "do": "wait", "ms": 500 },
@@ -213,7 +213,8 @@ internal static class Scenario
             case "setText":
             {
                 var e = Target();
-                string text = step.GetProperty("text").GetString()!;
+                // {fixtures} はフィクスチャを置くフォルダ（.work\fixtures）。シナリオにリポジトリの場所を書かないため
+                string text = step.GetProperty("text").GetString()!.Replace("{fixtures}", Sandbox.FixturesDir);
                 // ComboBox の場合は中の Edit に入れる
                 var edit = e.ControlType == ControlType.ComboBox ? e.FindFirstChild(cf => cf.ByControlType(ControlType.Edit)) ?? e : e;
                 // ValuePattern（WM_SETTEXT）では EN_CHANGE が飛ばずプレビューが更新されないので、キー入力で打ち込む

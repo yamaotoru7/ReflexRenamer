@@ -118,13 +118,14 @@ public class GoldenRenameTests
             .Select(r => Row(r.GetProperty("folder").GetString()!, r.GetProperty("name").GetString()!, r.GetProperty("newName").GetString()!))
             .ToList();
 
-        // \P はフィクスチャの置き場所を含むので、オリジナル版で取ったときの場所に読み替える
-        string originalRoot = Sanitize(Path.Combine(ReferenceFiles.RepoRoot, ".work", "fixtures", fixtureName));
+        // \P はフィクスチャの置き場所を含む。正解データではフィクスチャを置くフォルダを {fixtures} にしてあるので（FrTools の Golden.cs）、
+        // こちらも一時フォルダの fixtures を {fixtures} に置き換えて比べる（リポジトリをどこに置いても通るように）
+        string fixturesRoot = Sanitize(Path.GetDirectoryName(folder)!);
         var actual = new RenameEngine(options).Preview(items)
             .Select(r => Row(
                 Path.GetRelativePath(folder, r.Item.DirectoryPath).Replace('\\', '/') is var rel && rel == "." ? "" : rel,
                 r.Item.Name,
-                r.NewName.Replace(Sanitize(folder), originalRoot)))
+                r.NewName.Replace(fixturesRoot, "{fixtures}")))
             .ToList();
 
         if (RandomCases.Contains(name))

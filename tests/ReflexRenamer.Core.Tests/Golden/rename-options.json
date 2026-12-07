@@ -698,37 +698,37 @@
         {
           "folder": "",
           "name": "a.jpg",
-          "newName": "D;%Proj%_external%FlexibleRenamer%.work%fixtures%tree%|fixtures"
+          "newName": "{fixtures}%tree%|fixtures"
         },
         {
           "folder": "",
           "name": "b.txt",
-          "newName": "D;%Proj%_external%FlexibleRenamer%.work%fixtures%tree%|fixtures"
+          "newName": "{fixtures}%tree%|fixtures"
         },
         {
           "folder": "",
           "name": "C.TXT",
-          "newName": "D;%Proj%_external%FlexibleRenamer%.work%fixtures%tree%|fixtures"
+          "newName": "{fixtures}%tree%|fixtures"
         },
         {
           "folder": "dir1",
           "name": "x.txt",
-          "newName": "D;%Proj%_external%FlexibleRenamer%.work%fixtures%tree%dir1%|tree"
+          "newName": "{fixtures}%tree%dir1%|tree"
         },
         {
           "folder": "dir1",
           "name": "y.jpg",
-          "newName": "D;%Proj%_external%FlexibleRenamer%.work%fixtures%tree%dir1%|tree"
+          "newName": "{fixtures}%tree%dir1%|tree"
         },
         {
           "folder": "dir1/deep",
           "name": "z.txt",
-          "newName": "D;%Proj%_external%FlexibleRenamer%.work%fixtures%tree%dir1%deep%|dir1"
+          "newName": "{fixtures}%tree%dir1%deep%|dir1"
         },
         {
           "folder": "dir2",
           "name": "w.txt",
-          "newName": "D;%Proj%_external%FlexibleRenamer%.work%fixtures%tree%dir2%|tree"
+          "newName": "{fixtures}%tree%dir2%|tree"
         }
       ],
       "options": {

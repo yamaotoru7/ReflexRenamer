@@ -176,7 +176,8 @@ internal static class Golden
             {
                 ["folder"] = dir == "." ? "" : dir,
                 ["name"] = cells[nameCol].Name,
-                ["newName"] = cells[newCol].Name,
+                // \P などで入るフィクスチャの場所（「\」は「%」、「:」は「;」になる）は {fixtures} に置き換え、正解データにリポジトリの場所を残さない
+                ["newName"] = cells[newCol].Name.Replace(Sandbox.FixturesDir.Replace('\\', '%').Replace(':', ';'), "{fixtures}"),
             });
         }
         return rows;
