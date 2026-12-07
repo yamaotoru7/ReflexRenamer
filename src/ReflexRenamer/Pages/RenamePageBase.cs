@@ -461,6 +461,10 @@ public abstract class RenamePageBase : PageBase
             {
                 newName.Font = list.BoldFont;
             }
+            else
+            {
+                newName.ForeColor = SystemColors.GrayText;  // 変化のない名前はグレー（オリジナル版と同じ、B12）
+            }
             foreach (var (_, value) in ExtraColumns)
             {
                 lvi.SubItems.Add(value(item));
