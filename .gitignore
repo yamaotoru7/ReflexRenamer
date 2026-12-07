@@ -489,3 +489,6 @@ $RECYCLE.BIN/
 
 # tools/make-app-icon.ps1 の確認用 PNG
 tools/app-*.png
+
+# リリースのスキル（上の [Rr]elease/ に掛かるので戻す）
+!/.claude/skills/release/

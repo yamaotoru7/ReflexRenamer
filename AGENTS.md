@@ -41,6 +41,7 @@ pwsh tools/build-installer.ps1                 # インストーラーを作る�
 ```
 
 - インストーラーは Inno Setup 6（`winget install --id JRSoftware.InnoSetup -e --scope user`）。スクリプトは `installer/ReflexRenamer.iss`。.NET 同梱（win-x64、self-contained）で、管理者権限なしに `%LocalAppData%\Programs\Reflex Renamer` へ入れる（アプリが ini とログを exe の横に書くため）。版は csproj の `<Version>`。
+- リリースは `/release`（`.claude/skills/release/SKILL.md`）。版上げ（csproj の `<Version>` と iss の `AppVersion`。`release.py bump` が両方を書き換える）、ビルドとテスト、インストーラー、タグ、push、GitHub Release（yamaotoru7/ReflexRenamer）まで行う。
 
 ## 仕様とタスク
 
