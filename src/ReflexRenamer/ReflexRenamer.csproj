@@ -15,7 +15,7 @@
     <AssemblyTitle>Reflex Renamer</AssemblyTitle>
     <!-- exe のアイコン（Reflex Renamer 用に描いた A→B。原本の 64.ico ではない） -->
     <ApplicationIcon>Assets\Icons\app.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>Reflex Renamer</Product>
     <Copyright>Inspired by Flexible Renamer by Naru</Copyright>
     <!-- フォームはデザイナーを使わずコードで組み立てるので、デザイナー向けのシリアル化の警告は出さない -->
