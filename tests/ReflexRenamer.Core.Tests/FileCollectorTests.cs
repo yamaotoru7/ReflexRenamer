@@ -40,6 +40,20 @@ public sealed class FileCollectorTests : IDisposable
         Assert.Equal(["a.jpg", "file2.txt", "file10.txt"], names);
     }
 
+    [Fact]
+    public void ExplorerOrderPutsSymbolsFirstAndComparesNumbersNumerically()
+    {
+        var names = new[] { "file10.txt", "abc", "_title", "000", "file2.txt", "README", "report" }.OrderBy(n => n, FileOrder.Explorer).ToArray();
+        Assert.Equal(["_title", "000", "abc", "file2.txt", "file10.txt", "README", "report"], names);
+    }
+
+    [Fact]
+    public void DefaultOrderIsExplorerWithFoldersFirst()
+    {
+        var items = FileCollector.Collect(_dir, new CollectOptions { Folders = true });
+        Assert.Equal("sub,a.jpg,b.txt,file2.txt,file10.txt", string.Join(",", items.Select(i => i.Name)));
+    }
+
     // 以下はオリジナル版の実測（compare explore-target-filter）に合わせたフィルタの規則
 
     [Theory]
@@ -56,16 +70,16 @@ public sealed class FileCollectorTests : IDisposable
     [InlineData("?.txt;", "b.txt")]
     public void FilterIsListedPerPatternAndAppliesToFolders(string filter, string expected)
     {
-        var items = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Filter = filter });
+        var items = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Filter = filter, Order = FileOrder.Ntfs });
         Assert.Equal(expected, string.Join(",", items.Select(i => i.Name)));
     }
 
     [Fact]
     public void RecursiveListsAllFoldersAndFilesPerPattern()
     {
-        var items = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Recursive = true, Filter = "*.txt;*.jpg" });
+        var items = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Recursive = true, Filter = "*.txt;*.jpg", Order = FileOrder.Ntfs });
         Assert.Equal("sub,b.txt,file10.txt,file2.txt,a.jpg,c.txt", string.Join(",", items.Select(i => i.Name)));
-        var none = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Recursive = true, Filter = "x*" });
+        var none = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Recursive = true, Filter = "x*", Order = FileOrder.Ntfs });
         Assert.Equal("sub", string.Join(",", none.Select(i => i.Name)));
     }
 }

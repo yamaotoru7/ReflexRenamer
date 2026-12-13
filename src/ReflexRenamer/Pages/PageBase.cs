@@ -126,13 +126,16 @@ public abstract class PageBase : UserControl
         }
         else if (_sortColumn >= 0 && ColumnKey(_sortColumn) is { } key)
         {
-            result = _sortAscending ? items.OrderBy(key, ComparableComparer.Instance) : items.OrderByDescending(key, ComparableComparer.Instance);
+            // エクスプローラーと同じく、フォルダーをまとめて昇順では先頭、降順では末尾に置く
+            result = _sortAscending
+                ? items.OrderBy(i => i.IsDirectory ? 0 : 1).ThenBy(key, ComparableComparer.Instance)
+                : items.OrderByDescending(i => i.IsDirectory ? 0 : 1).ThenByDescending(key, ComparableComparer.Instance);
         }
         if (Group != ListGroup.None)
         {
-            // グループ表示では同じグループを続けて並べる。グループの順はキーの昇順（explore-sort：拡張子なしのフォルダと README が先頭、
-            // 種類では「ファイル フォルダー」が英字の種類名の後ろ）。グループの中は直前の並びのまま
-            result = result.GroupBy(GroupKeyOf).OrderBy(g => g.Key ?? "", NaturalOrder.Instance).SelectMany(g => g);
+            // グループ表示では同じグループを続けて並べる。グループの順はキーの昇順（エクスプローラーと同じ比べ方）。
+            // グループの中は直前の並びのまま
+            result = result.GroupBy(GroupKeyOf).OrderBy(g => g.Key ?? "", FileOrder.Explorer).SelectMany(g => g);
         }
         return result.ToList();
     }
@@ -148,14 +151,14 @@ public abstract class PageBase : UserControl
         list.ShowGroups = false;
     }
 
-    /// <summary>文字列は自然順、それ以外は IComparable で比べる。</summary>
+    /// <summary>文字列はエクスプローラーと同じ順（FileOrder.Explorer）、それ以外は IComparable で比べる。</summary>
     private sealed class ComparableComparer : IComparer<IComparable>
     {
         public static readonly ComparableComparer Instance = new();
 
         public int Compare(IComparable? x, IComparable? y) => (x, y) switch
         {
-            (string a, string b) => NaturalOrder.Instance.Compare(a, b),
+            (string a, string b) => FileOrder.Explorer.Compare(a, b),
             (null, null) => 0,
             (null, _) => -1,
             (_, null) => 1,

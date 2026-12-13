@@ -22,12 +22,15 @@ public sealed record CollectOptions
 
     /// <summary>保護されたオペレーティング システム ファイル（隠し属性かつシステム属性）を表示しない。既定はオン。</summary>
     public bool HideProtectedOsFiles { get; init; } = true;
+
+    /// <summary>各フォルダの中の並び順。既定はエクスプローラーと同じ（フォルダーが先）。オリジナル版の並びは <see cref="FileOrder.Ntfs"/>。</summary>
+    public FileOrder Order { get; init; } = FileOrder.Explorer;
 }
 
 /// <summary>
-/// 指定フォルダからリネーム対象の一覧を集める。並び順はオリジナル版の実測に合わせる。
+/// 指定フォルダからリネーム対象の一覧を集める。構成はオリジナル版の実測に合わせ、各フォルダの中の並びは <see cref="CollectOptions.Order"/> で決める。
 /// <list type="bullet">
-/// <item>サブフォルダをたどらないときは、フィルタの区切りごとに、フォルダとファイルを混ぜて NTFS の列挙順</item>
+/// <item>サブフォルダをたどらないときは、フィルタの区切りごとに、Order の順（エクスプローラー順ではフォルダーが先、オリジナル版の順ではフォルダとファイルを混ぜて NTFS の列挙順）</item>
 /// <item>たどるときは、各フォルダの中でサブフォルダ（フィルタに関係なくすべて）、フィルタの区切りごとのファイルの順に並べ、そのあとでサブフォルダの中へ深さ優先で潜る</item>
 /// </list>
 /// </summary>
@@ -110,7 +113,10 @@ public static class FileCollector
             const FileAttributes protectedOs = FileAttributes.Hidden | FileAttributes.System;
             entries = entries.Where(e => (e.Attributes & protectedOs) != protectedOs);
         }
-        return entries.OrderBy(e => e.Name, FileOrder.Ntfs);
+        var order = options.Order;
+        return order.FoldersFirst
+            ? entries.OrderBy(e => e is FileInfo).ThenBy(e => e.Name, order)
+            : entries.OrderBy(e => e.Name, order);
     }
 
     /// <summary>

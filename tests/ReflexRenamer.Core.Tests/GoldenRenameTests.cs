@@ -72,6 +72,8 @@ public class GoldenRenameTests
             Filter = tagKind is null ? Str(o, "filter", "*") : string.Join(';', tagKind.Extensions.Select(e => "*." + e)),
             Recursive = Bool(o, "recursive", false),
             Depth = Int(o, "depth", 0),
+            // 正解データはオリジナル版の並び（連番の振られ方が並びで変わる）
+            Order = FileOrder.Ntfs,
         });
         var (mode, search, replace, numberStart, script) = tagKind is not null
             // タグ・リネーム：書式の展開結果に拡張子を付けたものが新しい名前（TagRenamePage.CurrentOptions と同じ）
