@@ -283,6 +283,7 @@ public sealed class AttributePage : PageBase
             Files = Get<CheckBox>(IdFile).Checked,
             Folders = Get<CheckBox>(IdFolder).Checked || Get<CheckBox>(IdRecursive).Checked,
         };
+        using var perf = PerfMonitor.Measure("属性の一覧");
         _items = Main.FileMode ? FileCollector.CollectSpecified(Main.SpecifiedPaths, collect) : FileCollector.Collect(Main.CurrentFolder, collect);
         _items = Arrange(_items);
         var list = Main.List;

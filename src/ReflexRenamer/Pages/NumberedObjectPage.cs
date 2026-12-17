@@ -168,6 +168,7 @@ public sealed class NumberedObjectPage : PageBase
         {
             return;
         }
+        using var perf = PerfMonitor.Measure("連番オブジェクトのプレビュー");
         var list = Main.List;
         list.EnsureGenericIcons();
         var options = Options();

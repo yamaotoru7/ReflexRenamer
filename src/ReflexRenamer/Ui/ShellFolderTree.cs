@@ -10,6 +10,14 @@ public sealed class ShellFolderTree : TreeView
 {
     private readonly ImageList _images = new() { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(16, 16) };
     private bool _selecting;
+    // 目的のフォルダへの道筋の子だけを入れたノード（ネットワーク）。展開されたときに残りを読む
+    private readonly HashSet<TreeNode> _partial = [];
+    // 別スレッドで子を読んでいるノード（ネットワーク）
+    private readonly HashSet<TreeNode> _loading = [];
+    private static readonly object LoadingTag = new();
+
+    /// <summary>別スレッドで読んでいる間に子として出す文言。</summary>
+    public string LoadingText { get; set; } = "Loading...";
 
     public ShellFolderTree()
     {
@@ -19,7 +27,22 @@ public sealed class ShellFolderTree : TreeView
         HotTracking = true;
         ItemHeight = Font.Height + 6;
         ImageList = _images;
-        BeforeExpand += (_, e) => LoadChildren(e.Node!);
+        BeforeExpand += (_, e) =>
+        {
+            var node = e.Node!;
+            using var perf = PerfMonitor.Measure("ツリーを展開する", (node.Tag as ShellNode)?.Path ?? node.Text);
+            if (node.Tag is ShellNode { IsNetwork: true } network)
+            {
+                // ネットワークの一覧は機器の検索で 30 秒ほどかかるので、別スレッドで読む。
+                // 道筋を開くために展開したとき（SelectPath の中）は読まない。ユーザーが展開したときに読む
+                if (!_selecting && (IsUnloaded(node) || _partial.Remove(node)))
+                {
+                    LoadChildrenAsync(node, network);
+                }
+                return;
+            }
+            LoadChildren(node);
+        };
         AfterSelect += (_, e) =>
         {
             // ユーザーの操作で選んだときだけ（コードからの選択や、ツリーが最初の項目を自動で選んだときは除く）
@@ -50,6 +73,7 @@ public sealed class ShellFolderTree : TreeView
 
     public void RefreshTree()
     {
+        using var perf = PerfMonitor.Measure("ツリーを作り直す");
         string? selected = (SelectedNode?.Tag as ShellNode)?.Path;
         BeginUpdate();
         foreach (TreeNode n in Nodes)
@@ -57,6 +81,8 @@ public sealed class ShellFolderTree : TreeView
             DisposeNode(n);
         }
         Nodes.Clear();
+        _partial.Clear();
+        _loading.Clear();
         Shell.SHGetDesktopFolder(out var desktop);
         var root = ShellNode.Desktop(desktop);
         var rootNode = CreateNode(root);
@@ -73,11 +99,19 @@ public sealed class ShellFolderTree : TreeView
     /// <summary>パスに対応するノードまで展開して選ぶ（FolderSelected は起こさない）。</summary>
     public void SelectPath(string path)
     {
+        using var perf = PerfMonitor.Measure("ツリーでフォルダを選ぶ", path);
         string full = Path.GetFullPath(path).TrimEnd('\\');
+        // 目的のフォルダの PIDL（デスクトップから。D:\ なら PC > D:、\\server\share ならネットワーク > server > share）。
+        // 仮想フォルダは、この PIDL の祖先になっているものだけをたどる（ほかの仮想フォルダ（メディアサーバー、コントロールパネル、
+        // ネットワークなど）を総当たりで読むと、それだけで数十秒かかる）
+        if (Shell.SHParseDisplayName(full.Length == 2 && full[1] == ':' ? full + "\\" : full, 0, out nint target, 0, out _) != 0)
+        {
+            target = 0;
+        }
         _selecting = true;
         try
         {
-            var node = Find(Nodes, full);
+            var node = Find(Nodes, full, target);
             if (node is not null)
             {
                 SelectedNode = node;
@@ -89,10 +123,14 @@ public sealed class ShellFolderTree : TreeView
         finally
         {
             _selecting = false;
+            if (target != 0)
+            {
+                Shell.ILFree(target);
+            }
         }
     }
 
-    private TreeNode? Find(TreeNodeCollection nodes, string full)
+    private TreeNode? Find(TreeNodeCollection nodes, string full, nint target)
     {
         // 先にパスが前方一致するフォルダの配下を探し、見つからなければ仮想フォルダ（PC など）の中身を探す。
         // ルートのデスクトップは実体のパスを持つが、PC やドライブを子に持つので仮想フォルダと同じに扱う
@@ -112,14 +150,18 @@ public sealed class ShellFolderTree : TreeView
             {
                 virtuals.Add(node);
             }
-            else if (full.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase) && FindIn(node, full) is { } found)
+            else if (full.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase) && FindIn(node, full, target) is { } found)
             {
                 return found;
             }
         }
         foreach (var node in virtuals)
         {
-            if (FindIn(node, full) is { } found)
+            if (node.Parent is not null && target != 0 && !((ShellNode)node.Tag!).IsAncestorOf(target))
+            {
+                continue;
+            }
+            if (FindIn(node, full, target) is { } found)
             {
                 return found;
             }
@@ -127,10 +169,26 @@ public sealed class ShellFolderTree : TreeView
         return null;
     }
 
-    private TreeNode? FindIn(TreeNode node, string full)
+    private TreeNode? FindIn(TreeNode node, string full, nint target)
     {
+        var shell = (ShellNode)node.Tag!;
+        if (target != 0 && shell.IsNetwork)
+        {
+            // ネットワークの一覧は機器の検索で 30 秒ほどかかるうえ、IP アドレスで開いたサーバーは出てこないので、
+            // 読み込まずに道筋の子（\\server）だけを入れる。残りは展開されたときに読む（読み込み中なら、終わったときに足される）
+            if (IsUnloaded(node))
+            {
+                node.Nodes.Clear();
+                _partial.Add(node);
+            }
+            bool present = node.Nodes.Cast<TreeNode>().Any(n => n.Tag is ShellNode s && (s.IsAncestorOf(target) || s.Is(target)));
+            if (!present && shell.ChildToward(target) is { } child)
+            {
+                node.Nodes.Add(CreateNode(child));
+            }
+        }
         LoadChildren(node);
-        var found = Find(node.Nodes, full);
+        var found = Find(node.Nodes, full, target);
         if (found is not null)
         {
             node.Expand();
@@ -148,13 +206,93 @@ public sealed class ShellFolderTree : TreeView
         return node;
     }
 
+    private static bool IsUnloaded(TreeNode node) => node.Nodes.Count == 1 && node.Nodes[0].Text == "\0";
+
+    /// <summary>
+    /// 子を別スレッドで読み、読み終わったら足す（すでにある子は足さない）。読んでいる間は「読み込み中」の項目を出す。
+    /// 別スレッドでは自前のデスクトップから PIDL でたどり直す（画面のスレッドの IShellFolder は別スレッドから使えない）。
+    /// </summary>
+    private void LoadChildrenAsync(TreeNode node, ShellNode shell)
+    {
+        if (!_loading.Add(node))
+        {
+            return;
+        }
+        if (IsUnloaded(node))
+        {
+            node.Nodes.Clear();
+        }
+        node.Nodes.Add(new TreeNode(LoadingText) { Tag = LoadingTag, ForeColor = SystemColors.GrayText, ImageKey = "<none>", SelectedImageKey = "<none>" });
+        nint parent = Shell.ILClone(shell.AbsolutePidl);
+        string name = node.Text;
+        var thread = new Thread(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            List<ShellNode.LoadedChild> loaded;
+            try
+            {
+                loaded = ShellNode.EnumerateOnThisThread(parent);
+            }
+            finally
+            {
+                Shell.ILFree(parent);
+            }
+            PerfMonitor.Note($"サブフォルダを読んだ（別スレッド、{clock.ElapsedMilliseconds} ms）: {name}");
+            try
+            {
+                BeginInvoke(() => AddLoadedChildren(node, shell, loaded));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                // ツリーが閉じたあと
+                loaded.ForEach(l => Shell.ILFree(l.Absolute));
+            }
+        })
+        { IsBackground = true, Name = "ShellFolderTree" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    private void AddLoadedChildren(TreeNode node, ShellNode shell, List<ShellNode.LoadedChild> loaded)
+    {
+        _loading.Remove(node);
+        if (IsDisposed || node.TreeView != this || !ReferenceEquals(node.Tag, shell))
+        {
+            // 読んでいる間にツリーが作り直された
+            loaded.ForEach(l => Shell.ILFree(l.Absolute));
+            return;
+        }
+        using var perf = PerfMonitor.Measure("サブフォルダを足す", $"{node.Text}、{loaded.Count} 件");
+        BeginUpdate();
+        foreach (var marker in node.Nodes.Cast<TreeNode>().Where(n => n.Tag == LoadingTag).ToList())
+        {
+            marker.Remove();
+        }
+        var existing = node.Nodes.Cast<TreeNode>().Select(n => n.Tag).OfType<ShellNode>().ToList();
+        foreach (var item in loaded)
+        {
+            if (shell.Adopt(item) is not { } child)
+            {
+                continue;
+            }
+            if (existing.Any(e => e.SameAs(child)))
+            {
+                child.Dispose();
+                continue;
+            }
+            node.Nodes.Add(CreateNode(child));
+        }
+        EndUpdate();
+    }
+
     private void LoadChildren(TreeNode node)
     {
-        if (node.Tag is not ShellNode shell || node.Nodes.Count != 1 || node.Nodes[0].Text != "\0")
+        if (node.Tag is not ShellNode shell || !IsUnloaded(node))
         {
             return;
         }
         node.Nodes.Clear();
+        using var perf = PerfMonitor.Measure("サブフォルダを読む", shell.Path ?? node.Text);
         foreach (var child in shell.Children())
         {
             node.Nodes.Add(CreateNode(child));
@@ -247,21 +385,159 @@ internal sealed class ShellNode : IDisposable
         children.Sort((a, b) => (short)(folder.CompareIDs(0, a, b) & 0xFFFF));
 
         var result = new List<ShellNode>(children.Count);
+        bool remote = IsRemote(Path);
         foreach (nint child in children)
         {
-            nint absolute = Shell.ILCombine(_absolutePidl, child);
+            result.Add(Create(folder, child, remote));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 共有フォルダ（\\server\share やネットワークドライブ）の下か。そこではサブフォルダの有無を 1 件ずつ問い合わせると
+    /// 1 件 10 ms 以上かかるので、問い合わせずに「＋」を出す（展開して空なら消える。エクスプローラーと同じ）。
+    /// </summary>
+    private static bool IsRemote(string? path)
+    {
+        if (path is null || path.Length < 2)
+        {
+            return false;
+        }
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        try
+        {
+            return path[1] == ':' && new DriveInfo(path[..1]).DriveType == DriveType.Network;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>このフォルダの子（child はこのフォルダからの相対 PIDL で、所有権を移す）。</summary>
+    private ShellNode Create(Shell.IShellFolder folder, nint child, bool assumeSubfolders = false)
+    {
+        nint absolute = Shell.ILCombine(_absolutePidl, child);
+        uint attributes = Shell.SfgaoHasSubfolder | Shell.SfgaoFolder;
+        if (!assumeSubfolders)
+        {
+            folder.GetAttributesOf(1, [child], ref attributes);
+        }
+        return new ShellNode(
+            folder,
+            absolute,
+            child,
+            Shell.DisplayName(absolute, Shell.SigdnNormalDisplay),
+            Shell.DisplayName(absolute, Shell.SigdnFileSysPath),
+            (attributes & Shell.SfgaoHasSubfolder) != 0);
+    }
+
+    public nint AbsolutePidl => _absolutePidl;
+
+    /// <summary>別スレッドで読んだ子（絶対 PIDL と、名前などの情報）。</summary>
+    internal readonly record struct LoadedChild(nint Absolute, string Name, string? Path, bool HasSubfolders);
+
+    /// <summary>
+    /// parent（絶対 PIDL）の子を、呼んだスレッドで読む（別スレッド用。デスクトップから PIDL でたどり直す）。
+    /// 返す PIDL は呼び出し側が <see cref="Adopt"/> するか解放する。
+    /// </summary>
+    public static List<LoadedChild> EnumerateOnThisThread(nint parent)
+    {
+        var result = new List<LoadedChild>();
+        if (Shell.SHGetDesktopFolder(out var desktop) != 0)
+        {
+            return result;
+        }
+        var folder = desktop;
+        if (Marshal.ReadInt16(parent) != 0)
+        {
+            var iid = Shell.IidShellFolder;
+            if (desktop.BindToObject(parent, 0, ref iid, out object o) != 0)
+            {
+                return result;
+            }
+            folder = (Shell.IShellFolder)o;
+        }
+        if (folder.EnumObjects(0, Shell.ShcontfFolders | Shell.ShcontfIncludeHidden | Shell.ShcontfNavigationEnum, out var enumerator) != 0 || enumerator is null)
+        {
+            return result;
+        }
+        var children = new List<nint>();
+        var pidls = new nint[1];
+        while (enumerator.Next(1, pidls, out uint fetched) == 0 && fetched == 1)
+        {
+            children.Add(pidls[0]);
+        }
+        children.Sort((a, b) => (short)(folder.CompareIDs(0, a, b) & 0xFFFF));
+        foreach (nint child in children)
+        {
             uint attributes = Shell.SfgaoHasSubfolder | Shell.SfgaoFolder;
             folder.GetAttributesOf(1, [child], ref attributes);
-            result.Add(new ShellNode(
-                folder,
+            nint absolute = Shell.ILCombine(parent, child);
+            Shell.ILFree(child);
+            result.Add(new LoadedChild(
                 absolute,
-                child,
                 Shell.DisplayName(absolute, Shell.SigdnNormalDisplay),
                 Shell.DisplayName(absolute, Shell.SigdnFileSysPath),
                 (attributes & Shell.SfgaoHasSubfolder) != 0));
         }
         return result;
     }
+
+    /// <summary>別スレッドで読んだ子を、このフォルダの子にする（画面のスレッドで呼ぶ。PIDL の所有権を移す）。</summary>
+    public ShellNode? Adopt(LoadedChild loaded)
+    {
+        var folder = Bind();
+        if (folder is null)
+        {
+            Shell.ILFree(loaded.Absolute);
+            return null;
+        }
+        nint child = Shell.ILClone(Shell.ILFindLastID(loaded.Absolute));
+        return new ShellNode(folder, loaded.Absolute, child, loaded.Name, loaded.Path, loaded.HasSubfolders);
+    }
+
+    /// <summary>target（絶対 PIDL）がこのフォルダ自身か。</summary>
+    public bool Is(nint target) => Shell.ILIsEqual(_absolutePidl, target);
+
+    /// <summary>target（絶対 PIDL）がこのフォルダの下にあるか。</summary>
+    public bool IsAncestorOf(nint target) => Shell.ILIsParent(_absolutePidl, target, false);
+
+    /// <summary>ネットワーク（FOLDERID_NetworkFolder）か。</summary>
+    public bool IsNetwork => _isNetwork ??= CheckNetwork();
+
+    private bool? _isNetwork;
+
+    private bool CheckNetwork()
+    {
+        if (Path is not null || Shell.SHGetKnownFolderIDList(Shell.FolderIdNetwork, 0, 0, out nint network) != 0)
+        {
+            return false;
+        }
+        bool same = Shell.ILIsEqual(_absolutePidl, network);
+        Shell.ILFree(network);
+        return same;
+    }
+
+    /// <summary>target（このフォルダの下の絶対 PIDL）に向かう直下の子。列挙はしない。</summary>
+    public ShellNode? ChildToward(nint target)
+    {
+        var folder = Bind();
+        nint rest = Shell.ILFindChild(_absolutePidl, target);
+        if (folder is null || rest == 0 || Marshal.ReadInt16(rest) == 0)
+        {
+            return null;
+        }
+        nint child = Shell.ILCloneFirst(rest);
+        return child == 0 ? null : Create(folder, child);
+    }
+
+    /// <summary>同じ親の下の同じフォルダか。</summary>
+    public bool SameAs(ShellNode other) =>
+        _parent is not null && ReferenceEquals(_parent, other._parent) && (short)(_parent.CompareIDs(0, _childPidl, other._childPidl) & 0xFFFF) == 0;
 
     public string IconKey(ImageList images)
     {
@@ -309,6 +585,7 @@ internal static class Shell
 
     public static readonly Guid IidShellFolder = new("000214E6-0000-0000-C000-000000000046");
     public static readonly Guid FolderIdDesktop = new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
+    public static readonly Guid FolderIdNetwork = new("D20BEEC4-5CA8-4905-AE3B-BF251EA09B53");
 
     public static string DisplayName(nint pidl, uint sigdn)
     {
@@ -401,6 +678,29 @@ internal static class Shell
 
     [DllImport("shell32")]
     public static extern void ILFree(nint pidl);
+
+    [DllImport("shell32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ILIsParent(nint parent, nint below, [MarshalAs(UnmanagedType.Bool)] bool immediate);
+
+    [DllImport("shell32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ILIsEqual(nint pidl1, nint pidl2);
+
+    [DllImport("shell32")]
+    public static extern nint ILFindChild(nint parent, nint child);
+
+    [DllImport("shell32")]
+    public static extern nint ILCloneFirst(nint pidl);
+
+    [DllImport("shell32")]
+    public static extern nint ILClone(nint pidl);
+
+    [DllImport("shell32")]
+    public static extern nint ILFindLastID(nint pidl);
+
+    [DllImport("shell32", CharSet = CharSet.Unicode)]
+    public static extern int SHParseDisplayName(string name, nint bindContext, out nint pidl, uint attributesIn, out uint attributesOut);
 
     [DllImport("shell32", CharSet = CharSet.Unicode)]
     public static extern nint SHGetFileInfo(nint pidl, uint attributes, ref ShFileInfo info, uint size, uint flags);

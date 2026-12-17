@@ -26,7 +26,7 @@ FlexRenamer\Flexible Renamer.exe を現在のツールキットを使ってク�
 - `Dialogs/`：`TemplateForm` を継承したダイアログ（連番 166、重複 168、エラー 130、進行状況 133、プリセット整理 139、タグ・リネーム設定 172、オプション 237+238）。
 - `Data/`：exe の横に置くデータファイル（言語ファイル `Reflex Renamer.<言語>.Strings.ini`、`Preset.ini`、`TagDef.ini`、`Script.Preset.*`）。オリジナル版から取り込んで製品名などを直したもの。UTF-16 なので編集はスクリプトで（`.gitattributes` で `-text`）。
 - `Help/`：ヘルプ（HTML、`ja/index.html` と `en/index.html`、共通の `help.css`）。出力では `help\` に置き、ヘルプ メニューで既定のブラウザーで開く。機能を変えたら両方の言語を直す。
-- `Ui/`：`DialogBuilder`（テンプレートからの組み立て。DLU の基本値はフォントの実測）、`Anchors`、`PopupMenu`（Win32 メニュー）、`NativeUpDown`、`MruCombo`、`ShellInfo`、`ShellContextMenu`、`Assets`（オリジナルのアイコンと、移植版のアプリアイコン `app.ico`。再生成は `tools/make-app-icon.ps1`）、`FluentGlyphs`（Segoe Fluent Icons のグリフ）、`FlatToolStripRenderer`。
+- `Ui/`：`DialogBuilder`（テンプレートからの組み立て。DLU の基本値はフォントの実測）、`Anchors`、`PopupMenu`（Win32 メニュー）、`NativeUpDown`、`MruCombo`、`PerfMonitor`（止まりや遅い処理を perf.log に書く）、`ShellInfo`、`ShellContextMenu`、`Assets`（オリジナルのアイコンと、移植版のアプリアイコン `app.ico`。再生成は `tools/make-app-icon.ps1`）、`FluentGlyphs`（Segoe Fluent Icons のグリフ）、`FlatToolStripRenderer`。
 - Core 側：`Rename/`（`FileCollector` → `RenameEngine`（3段階の置換）→ `RenameExecutor`、`RenameLog`）、`Presets/`（Preset.ini、定型処理の展開、ユーザーのプリセット）、`Tags/`（各形式の読み取りと `TagFormatter`）、`Attributes/`、`NumberedObjects/`、`Settings/`（ini）、`Localization/`、`Scripting/`。
 
 ## コマンド

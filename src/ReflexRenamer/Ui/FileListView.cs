@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using ReflexRenamer.Core.Rename;
 
@@ -240,16 +241,122 @@ public sealed class FileListView : ListView
         }
     }
 
-    /// <summary>ファイルのアイコンを一覧用に登録してキーを返す。拡張子ごとに共有し、exe などは個別にする。</summary>
+    /// <summary>
+    /// ファイルのアイコンを一覧用に登録してキーを返す。拡張子ごとに共有し、ファイルには触らずに種類から引く
+    /// （共有フォルダや OneDrive では、ファイルごとに問い合わせると 1 件 10 ms 以上かかる）。
+    /// exe などファイルごとにアイコンが違うものは、いったん種類のアイコンで出し、別スレッドで取って差し替える。
+    /// </summary>
     public string IconKey(FileItem item)
     {
-        string ext = item.IsDirectory ? "<dir>" : Path.GetExtension(item.Name).ToLowerInvariant();
-        string key = ext is ".exe" or ".lnk" or ".ico" or ".url" ? item.FullPath : ext;
-        if (!_icons.Images.ContainsKey(key) && ShellInfo.SmallIcon(item.FullPath) is { } icon)
+        if (item.IsDirectory)
+        {
+            if (!_icons.Images.ContainsKey("<dir>") && ShellInfo.SmallIconForFolder() is { } dir)
+            {
+                _icons.Images.Add("<dir>", dir);
+            }
+            return "<dir>";
+        }
+        string ext = Path.GetExtension(item.Name).ToLowerInvariant();
+        string key = ext.Length > 0 ? ext : "<noext>";
+        if (!_icons.Images.ContainsKey(key) && ShellInfo.SmallIconForType(ext) is { } icon)
         {
             _icons.Images.Add(key, icon);
         }
+        if (ext is ".exe" or ".lnk" or ".ico" or ".url")
+        {
+            if (_icons.Images.ContainsKey(item.FullPath))
+            {
+                return item.FullPath;
+            }
+            if (_iconRequested.Add(item.FullPath))
+            {
+                RequestIcon(item.FullPath);
+            }
+        }
         return key;
+    }
+
+    // ファイル固有のアイコンを取るスレッド（シェルの API を使うので STA）
+    private readonly HashSet<string> _iconRequested = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly BlockingCollection<(FileListView List, string Path)> IconQueue = [];
+    private static readonly Lock IconThreadLock = new();
+    private static Thread? _iconThread;
+    private const int IconBatch = 32;
+
+    private void RequestIcon(string path)
+    {
+        lock (IconThreadLock)
+        {
+            if (_iconThread is null)
+            {
+                _iconThread = new Thread(LoadIcons) { IsBackground = true, Name = "FileIcons" };
+                _iconThread.SetApartmentState(ApartmentState.STA);
+                _iconThread.Start();
+            }
+        }
+        IconQueue.Add((this, path));
+    }
+
+    private static void LoadIcons()
+    {
+        while (true)
+        {
+            var batch = new List<(FileListView List, string Path, Icon Icon)>();
+            var request = IconQueue.Take();
+            do
+            {
+                if (!request.List.IsDisposed && ShellInfo.SmallIcon(request.Path) is { } icon)
+                {
+                    batch.Add((request.List, request.Path, icon));
+                }
+            }
+            while (batch.Count < IconBatch && IconQueue.TryTake(out request));
+            foreach (var group in batch.GroupBy(b => b.List))
+            {
+                var icons = group.Select(b => (b.Path, b.Icon)).ToList();
+                try
+                {
+                    group.Key.BeginInvoke(() => group.Key.SetFileIcons(icons));
+                }
+                catch (InvalidOperationException)
+                {
+                    // 一覧が閉じたあと
+                    icons.ForEach(i => i.Icon.Dispose());
+                }
+            }
+        }
+    }
+
+    private void SetFileIcons(List<(string Path, Icon Icon)> icons)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, icon) in icons)
+        {
+            if (!_icons.Images.ContainsKey(path))
+            {
+                _icons.Images.Add(path, icon);
+            }
+            keys.Add(path);
+        }
+        BeginUpdate();
+        foreach (ListViewItem item in Items)
+        {
+            string? path = item.Tag switch
+            {
+                PreviewRow row => row.Item.FullPath,
+                FileItem file => file.FullPath,
+                _ => null,
+            };
+            if (path is not null && keys.Contains(path))
+            {
+                item.ImageKey = path;
+            }
+        }
+        EndUpdate();
     }
 
     public void SelectAllItems()

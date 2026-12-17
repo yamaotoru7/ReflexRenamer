@@ -42,6 +42,19 @@ public static class ShellInfo
         return icon;
     }
 
+    /// <summary>フォルダの小さいアイコン（実際のフォルダには触らない）。</summary>
+    public static Icon? SmallIconForFolder()
+    {
+        var info = new ShFileInfo();
+        if (SHGetFileInfo("x", FileAttributeDirectory, ref info, (uint)Marshal.SizeOf<ShFileInfo>(), ShgfiIcon | ShgfiSmallIcon | ShgfiUseFileAttributes) == 0 || info.Icon == 0)
+        {
+            return null;
+        }
+        var icon = (Icon)Icon.FromHandle(info.Icon).Clone();
+        DestroyIcon(info.Icon);
+        return icon;
+    }
+
     /// <summary>拡張子だけから決まる小さいアイコン（ファイルがなくてもよい）。</summary>
     public static Icon? SmallIconForType(string extension)
     {

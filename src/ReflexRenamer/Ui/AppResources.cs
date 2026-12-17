@@ -67,6 +67,7 @@ public sealed class AppResources
             ["&Dark"] = "ダーク(&D)",
             ["Changing the color mode is applied at the next starts."] = "配色の変更は次回の起動から反映されます。",
             ["built in"] = "内蔵済み",
+            ["Loading..."] = "読み込み中...",
         },
     };
 

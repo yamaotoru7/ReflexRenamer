@@ -96,7 +96,7 @@ public sealed class MainForm : Form
         _status.Name = "59393";
 
         // 左：フォルダツリー
-        _folderTree = new ShellFolderTree { Dock = DockStyle.Fill, Name = "1000" };
+        _folderTree = new ShellFolderTree { Dock = DockStyle.Fill, Name = "1000", LoadingText = _res.T("Loading...") };
         _folderTree.FolderSelected += path => ChangeFolder(path, fromTree: true);
         _treePane = new DockPane(res.T("Folder List")) { Name = "126" };
         _treePane.Controls.Add(_folderTree);
@@ -768,6 +768,7 @@ public sealed class MainForm : Form
 
     public void ChangeFolder(string path, bool fromTree)
     {
+        using var perf = PerfMonitor.Measure(fromTree ? "フォルダを開く（ツリー）" : "フォルダを開く", path);
         if (!Directory.Exists(path))
         {
             return;
@@ -814,6 +815,7 @@ public sealed class MainForm : Form
     public void RefreshList()
     {
         _busy = true;
+        using var perf = PerfMonitor.Measure("一覧を作り直す", _folder);
         SetStatus(string.Format(System.Globalization.CultureInfo.CurrentCulture, _res.T("Searching %s").Replace("%s", "{0}", StringComparison.Ordinal), _folder));
         _page?.RefreshList();
         SetStatus(_res.T("Search completed"));

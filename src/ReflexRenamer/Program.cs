@@ -1,3 +1,4 @@
+using ReflexRenamer.Core.Settings;
 using ReflexRenamer.Ui;
 
 namespace ReflexRenamer;
@@ -34,7 +35,16 @@ static class Program
                 default: target ??= arg; break;
             }
         }
-        Application.Run(new MainForm(resources, target, page));
+        // 画面の止まりや時間のかかった処理を perf.log に書く（ini の [General] PerfLogThreshold、ミリ秒。0 で無効）
+        using var perf = PerfMonitor.Start(
+            resources.Settings.GetInt(AppSettings.General, PerfMonitor.ThresholdKey, PerfMonitor.DefaultThresholdMs),
+            Path.Combine(AppContext.BaseDirectory, PerfMonitor.LogFileName));
+        MainForm form;
+        using (PerfMonitor.Measure("起動", args.Length > 0 ? string.Join(' ', args) : null))
+        {
+            form = new MainForm(resources, target, page);
+        }
+        Application.Run(form);
     }
 
     private static void LogError(Exception? e)

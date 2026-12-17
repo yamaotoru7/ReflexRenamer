@@ -101,8 +101,11 @@ public abstract class RenamePageBase : PageBase
     });
 
     /// <summary>ファイル指定モードなら指定されたパスから、そうでなければフォルダから一覧を集める。</summary>
-    protected List<FileItem> CollectItems(CollectOptions options) =>
-        Main.FileMode ? FileCollector.CollectSpecified(Main.SpecifiedPaths, options) : FileCollector.Collect(Main.CurrentFolder, options);
+    protected List<FileItem> CollectItems(CollectOptions options)
+    {
+        using var perf = PerfMonitor.Measure("ファイルを集める");
+        return Main.FileMode ? FileCollector.CollectSpecified(Main.SpecifiedPaths, options) : FileCollector.Collect(Main.CurrentFolder, options);
+    }
 
     protected bool UseCreationTime { get; set; }
 
@@ -431,7 +434,11 @@ public abstract class RenamePageBase : PageBase
         {
             return;
         }
-        Items = Arrange(Items);
+        using var perf = PerfMonitor.Measure("プレビュー", $"{Items.Count} 件");
+        using (PerfMonitor.Measure("並べ替え"))
+        {
+            Items = Arrange(Items);
+        }
         var options = CurrentOptions();
         if (Group != ListGroup.None)
         {
@@ -442,12 +449,16 @@ public abstract class RenamePageBase : PageBase
             _overrides.Clear();
             _overrideBasis = (options.Search, options.Replace);
         }
-        Rows = new RenameEngine(options).Preview(Items);
+        using (PerfMonitor.Measure("新しい名前を作る"))
+        {
+            Rows = new RenameEngine(options).Preview(Items);
+        }
         if (_overrides.Count > 0)
         {
             Rows = Rows.Select(r => _overrides.TryGetValue(r.Item.FullPath, out var name) ? r with { NewName = name } : r).ToList();
         }
 
+        using var fill = PerfMonitor.Measure("一覧に表示");
         var list = Main.List;
         list.BeginUpdate();
         list.Items.Clear();
