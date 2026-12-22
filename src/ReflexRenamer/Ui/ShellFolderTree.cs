@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ReflexRenamer.Core.Rename;
 
 namespace ReflexRenamer.Ui;
 
@@ -93,6 +94,199 @@ public sealed class ShellFolderTree : TreeView
         if (selected is not null)
         {
             SelectPath(selected);
+        }
+    }
+
+    /// <summary>
+    /// リネームの実行（または元に戻す）で変わったフォルダを、ツリーに反映する。変わった場所の子だけを読み直し、
+    /// 展開と選択は新しい名前のフォルダに引き継ぐ（FolderSelected は起こさない）。
+    /// </summary>
+    /// <param name="pairs">元のパスと新しいパス（実行した順）。</param>
+    /// <param name="moved">元のフォルダがなくなる操作（リネーム、移動）か。コピーなどでは false。</param>
+    public void ApplyChanges(IReadOnlyList<(string From, string To)> pairs, bool moved)
+    {
+        if (pairs.Count == 0)
+        {
+            return;
+        }
+        using var perf = PerfMonitor.Measure("ツリーに変更を反映する", $"{pairs.Count} 件");
+        string Map(string path) => moved ? RenamedPaths.Map(path, pairs) : path;
+
+        var byPath = new Dictionary<string, List<TreeNode>>(StringComparer.OrdinalIgnoreCase);
+        var expanded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in Descendants(Nodes))
+        {
+            if (node.Tag is not ShellNode { Path: { } path })
+            {
+                continue;
+            }
+            if (!byPath.TryGetValue(path, out var same))
+            {
+                byPath[path] = same = [];
+            }
+            same.Add(node);
+            if (node.IsExpanded)
+            {
+                expanded.Add(Map(path));
+            }
+        }
+
+        // 名前が同じでも中身が別のフォルダに入れ替わっていることがあるので、関係したパスのノードは作り直す
+        var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (from, to) in pairs)
+        {
+            if (moved)
+            {
+                touched.Add(from);
+            }
+            touched.Add(to);
+            foreach (string changed in new[] { from, to })
+            {
+                // 振り分けで作られたフォルダなど、まだツリーにないものは、ツリーにある上のフォルダを読み直す
+                string? parent = Path.GetDirectoryName(changed);
+                while (parent is not null && !byPath.ContainsKey(parent))
+                {
+                    parent = Path.GetDirectoryName(parent);
+                }
+                if (parent is not null)
+                {
+                    parents.Add(parent);
+                }
+            }
+        }
+
+        string? selected = (SelectedNode?.Tag as ShellNode)?.Path;
+        // 子を外すと表示位置が飛ぶので、一番上に見えている項目を覚えておく（外れたときは、名前の変わった後の項目）
+        var top = TopNode;
+        string? topPath = top?.Tag is ShellNode { Path: { } shown } ? Map(shown) : null;
+        bool selectionLost = false;
+        bool wasSelecting = _selecting;
+        _selecting = true;
+        BeginUpdate();
+        try
+        {
+            // 上のフォルダから。読み直しで外れたノード（名前の変わったフォルダの下）は飛ばす
+            foreach (var node in parents.OrderBy(p => p.Length).SelectMany(p => byPath[p]))
+            {
+                if (node.TreeView == this && Directory.Exists(((ShellNode)node.Tag!).Path))
+                {
+                    selectionLost |= UpdateChildren(node, touched, expanded);
+                }
+            }
+        }
+        finally
+        {
+            EndUpdate();
+            _selecting = wasSelecting;
+        }
+        if (selectionLost && selected is not null && Directory.Exists(Map(selected)))
+        {
+            SelectPath(Map(selected));
+        }
+        if (top is not null && top.TreeView != this)
+        {
+            top = Descendants(Nodes).FirstOrDefault(n => string.Equals((n.Tag as ShellNode)?.Path, topPath, StringComparison.OrdinalIgnoreCase));
+        }
+        if (top is not null)
+        {
+            TopNode = top;
+        }
+    }
+
+    /// <summary>ノードの子を今のフォルダの中身に合わせる。選択中のノードが外れたら、node を選んで true を返す。</summary>
+    private bool UpdateChildren(TreeNode node, HashSet<string> touched, HashSet<string> expanded)
+    {
+        var shell = (ShellNode)node.Tag!;
+        if (node.Nodes.Count == 0 || IsUnloaded(node))
+        {
+            // まだ読んでいない（または空だった）フォルダは「＋」の有無だけを直す
+            bool any;
+            try
+            {
+                any = Directory.EnumerateDirectories(shell.Path!).Any();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+            if (any != node.Nodes.Count > 0)
+            {
+                node.Nodes.Clear();
+                if (any)
+                {
+                    node.Nodes.Add(new TreeNode("\0"));
+                }
+            }
+            return false;
+        }
+
+        static string Key(ShellNode s) => s.Path ?? "\0" + s.Name;
+        bool wasExpanded = node.IsExpanded;
+        bool selectionLost = false;
+        var fresh = shell.Children().ToList();
+        var freshKeys = fresh.Select(Key).ToHashSet(StringComparer.Ordinal);
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var child in node.Nodes.Cast<TreeNode>().ToList())
+        {
+            if (child.Tag is ShellNode old && freshKeys.Contains(Key(old)) && !(old.Path is { } path && touched.Contains(path)))
+            {
+                kept.Add(Key(old));
+                continue;
+            }
+            for (var s = SelectedNode; s is not null; s = s.Parent)
+            {
+                if (s == child)
+                {
+                    SelectedNode = node;
+                    selectionLost = true;
+                    break;
+                }
+            }
+            child.Remove();
+            DisposeNode(child);
+        }
+        for (int i = 0; i < fresh.Count; i++)
+        {
+            if (kept.Contains(Key(fresh[i])))
+            {
+                fresh[i].Dispose();
+                continue;
+            }
+            var child = CreateNode(fresh[i]);
+            node.Nodes.Insert(i, child);
+            RestoreExpanded(child, expanded);
+        }
+        // 子がいったんなくなると閉じてしまう
+        if (wasExpanded && !node.IsExpanded)
+        {
+            node.Expand();
+        }
+        return selectionLost;
+    }
+
+    private static void RestoreExpanded(TreeNode node, HashSet<string> expanded)
+    {
+        if (node.Tag is not ShellNode { Path: { } path } || !expanded.Contains(path))
+        {
+            return;
+        }
+        node.Expand();
+        foreach (TreeNode child in node.Nodes)
+        {
+            RestoreExpanded(child, expanded);
+        }
+    }
+
+    private static IEnumerable<TreeNode> Descendants(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            yield return node;
+            foreach (var below in Descendants(node.Nodes))
+            {
+                yield return below;
+            }
         }
     }
 

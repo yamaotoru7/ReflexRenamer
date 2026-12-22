@@ -811,6 +811,25 @@ public sealed class MainForm : Form
         }
     }
 
+    /// <summary>
+    /// リネームの実行や元に戻す操作のあと、フォルダツリーと一覧を最新にする。pairs は元のパスと新しいパス（実行した順）、
+    /// moved は元のフォルダがなくなる操作（リネーム、移動）か。
+    /// </summary>
+    public void RefreshAfterRename(IReadOnlyList<(string From, string To)> pairs, bool moved)
+    {
+        _folderTree.ApplyChanges(pairs, moved);
+        // 開いているフォルダ自体の名前が変わったとき（フォルダを開いてから元に戻した場合など）は、新しい名前で開き直す
+        string folder = moved ? RenamedPaths.Map(_folder, pairs) : _folder;
+        if (folder != _folder && Directory.Exists(folder))
+        {
+            ChangeFolder(folder, fromTree: true);
+        }
+        else
+        {
+            RefreshList();
+        }
+    }
+
     /// <summary>現在のページの条件で一覧を作り直す。</summary>
     public void RefreshList()
     {

@@ -1,0 +1,49 @@
+// リネームの実行と元に戻す操作が、左のフォルダツリーにも反映される（A08、移植版独自。run exec-folder-tree clone で確認する）
+{
+  "fixture": "basic",
+  "steps": [
+    // 振り分けで sub1 の下に deep を作る → sub1 に「＋」が付く
+    { "do": "toggle", "target": "id:1025", "on": true },
+    { "do": "click", "target": "id:1037" },
+    { "do": "setText", "target": "id:1057", "text": "*.mp3" },
+    { "do": "setText", "target": "id:1010", "text": "*" },
+    { "do": "setText", "target": "id:1019", "text": "sub1/deep/\\0" },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "target": "id:1011,type:Button" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "key", "keys": ["ENTER"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "capture", "name": "after-sort" },
+    // sub1 を展開してから、フォルダの名前を変える → 新しい名前になり、展開したまま
+    { "do": "treeSelect", "target": "id:1000,type:Tree", "item": "sub1" },
+    { "do": "key", "keys": ["RIGHT"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "treeSelect", "target": "id:1000,type:Tree", "item": "basic" },
+    { "do": "setText", "target": "id:1057", "text": "*" },
+    { "do": "toggle", "target": "id:1033", "on": false },
+    { "do": "toggle", "target": "id:1034", "on": true },
+    { "do": "setText", "target": "id:1019", "text": "new_\\0" },
+    { "do": "wait", "ms": 800 },
+    { "do": "readList", "target": "id:1000,type:List", "name": "preview" },
+    { "do": "capture", "name": "before-rename" },
+    { "do": "click", "target": "id:1011,type:Button" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "key", "keys": ["ENTER"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "files", "name": "after-rename" },
+    { "do": "capture", "name": "after-rename" },
+    { "do": "tree", "target": "id:1000,type:Tree", "name": "after-rename" },
+    // 名前の変わったフォルダを開いてから元に戻す → 元の名前のフォルダが開いたままになる
+    { "do": "treeSelect", "target": "id:1000,type:Tree", "item": "new_sub1" },
+    { "do": "click", "target": "id:1023,type:Button" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "key", "keys": ["ENTER"] },
+    { "do": "wait", "ms": 1500 },
+    { "do": "key", "keys": ["ENTER"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "files", "name": "after-undo" },
+    { "do": "readValue", "target": "id:1003", "name": "folder-after-undo" },
+    { "do": "capture", "name": "after-undo" },
+    { "do": "tree", "target": "id:1000,type:Tree", "name": "after-undo" }
+  ]
+}

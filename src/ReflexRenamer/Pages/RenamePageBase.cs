@@ -620,7 +620,8 @@ public abstract class RenamePageBase : PageBase
         }
         // ごみ箱へ移動は元に戻せない（オリジナル版でもボタンは無効のまま）
         Get<Button>(IdUndo).Enabled = operation != RenameOperation.RecycleBin;
-        Main.RefreshList();
+        // 途中でキャンセルしても、処理した分はログにある
+        Main.RefreshAfterRename(RenameLog.Read(LogPath)?.Pairs ?? [], moved: operation is RenameOperation.Rename or RenameOperation.MoveToFolder);
         // オリジナル版のダイアログバーはフォーカスを持たないので、実行後は一覧に戻す（Enter で再実行されない）
         Main.List.Focus();
     }
@@ -647,7 +648,7 @@ public abstract class RenamePageBase : PageBase
         File.Delete(LogPath);
         Get<Button>(IdUndo).Enabled = false;
         MessageBox.Show(this, Res.T(failed == 0 ? "Undo Completed." : "Failured to Undo"), AppResources.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-        Main.RefreshList();
+        Main.RefreshAfterRename(entry.Pairs.Reverse().Select(p => (p.To, p.From)).ToList(), moved: true);
     }
 
     /// <summary>共通の設定（[セクション] の ModeExec、NumberingBase、NumberingStep、EnableSub、RecursiveDepth、UseScript）。</summary>
