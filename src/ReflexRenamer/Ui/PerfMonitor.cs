@@ -37,6 +37,8 @@ internal sealed class PerfMonitor : IDisposable
     private const long MaxLogBytes = 2 * 1024 * 1024;
     /// <summary>処理の内訳に出す下限（ミリ秒）。</summary>
     private const double MinChildMs = 5;
+    /// <summary>終了時に、取りかけのスタックを片付けるのを待つ時間の上限（ふつうは 1 秒もかからない）。</summary>
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly Lock NotesLock = new();
     private static readonly Queue<string> RecentNotes = new();
@@ -202,10 +204,14 @@ internal sealed class PerfMonitor : IDisposable
         {
             _current = null;
         }
+        // 取りかけのスタックがあれば、取り終えてスナップショットを片付けるのを待つ
+        _thread.Join(StopTimeout);
+        SnapshotClones.CleanUp();
     }
 
     private void Run()
     {
+        SnapshotClones.CleanUp();
         long sent = 0;
         var clock = new Stopwatch();
         var samples = new List<string[]>();
