@@ -191,6 +191,10 @@ public sealed class RenamePage : RenamePageBase
         if (_typical.Expand() is { } typical)
         {
             ApplyPreset(new Preset(typical.Mode, typical.Script, typical.Search, typical.Replace, ""));
+            if (_typical.UsesNumber)
+            {
+                Get<CheckBox>(IdResetByFolder).Checked = _typical.ResetNumberByFolder;
+            }
         }
         Get<CheckBox>(IdAdvanced).Checked = true;
     }
@@ -387,6 +391,7 @@ public sealed class RenamePage : RenamePageBase
                 Search = typical.Search,
                 Replace = typical.Replace,
                 NumberStart = typical.NumberStart,
+                ResetNumberByFolder = _typical.ResetNumberByFolder,
                 NumberType = NumberType,
                 UseCreationTime = UseCreationTime,
                 Script = typical.Script.Length > 0 ? ScriptFor(typical.Script) : null,

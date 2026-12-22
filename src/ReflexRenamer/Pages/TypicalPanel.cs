@@ -43,6 +43,8 @@ public sealed class TypicalPanel : UserControl
 
     private readonly ControlMap _map;
     private readonly PresetFile _presets;
+    /// <summary>「フォルダごとにリセット」。オリジナル版の定型メニューにはない欄なので、テンプレートとは別に足す。</summary>
+    private readonly CheckBox _resetByFolder;
     private readonly AppResources _res;
 
     public TypicalPanel(AppResources res, PresetFile presets)
@@ -55,6 +57,21 @@ public sealed class TypicalPanel : UserControl
         _map = res.Builder.Build(146, template, this);
         Tooltips.Apply(146, _map, res, new ToolTip());
         var tree = _map.Get<TreeView>(IdTree);
+
+        // 開始番号の欄の 1 行上（行の間隔は、開始番号と追加文字列の欄の差）
+        var start = _map[1065];
+        int row = _map[1018].Top - start.Top;
+        _resetByFolder = new Win32CheckBox
+        {
+            Name = "1173",   // 高度なリネームの同じ欄と同じ ID
+            Text = res.T("Reset by each folder"),
+            FlatStyle = FlatStyle.System,
+            Bounds = new Rectangle(_map[1081].Left, start.Top - row, Width - _map[1081].Left, row - 2),
+            Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
+            TabIndex = tree.TabIndex,
+        };
+        Controls.Add(_resetByFolder);
+        _resetByFolder.CheckedChanged += (_, _) => Changed?.Invoke();
 
         BuildTree(tree);
         SetDefaults();
@@ -76,6 +93,12 @@ public sealed class TypicalPanel : UserControl
     }
 
     public event Action? Changed;
+
+    /// <summary>番号を付ける項目で「フォルダごとにリセット」がオンか。</summary>
+    public bool ResetNumberByFolder => UsesNumber && _resetByFolder.Checked;
+
+    /// <summary>選んだ項目が連番を付けるか。</summary>
+    public bool UsesNumber => ((Selected?.Param ?? 0) & ParamNumber) != 0;
 
     /// <summary>「高度なリネーム (選択されたメニュー項目)」がクリックされた。</summary>
     public event Action? EnterAdvancedRequested;
@@ -202,11 +225,16 @@ public sealed class TypicalPanel : UserControl
                 c.Visible = visible.Contains(id);
             }
         }
+        _resetByFolder.Visible = UsesNumber;
         // ツリーの下端はパラメータ欄（パネルの下端に固定）から決める。欄があれば欄の 2px 上、なければ欄の下端の 3px 上まで伸ばす
         // （オリジナル版の実測：欄ありで高さ 290、なしで 332）
         var tree = _map.Get<TreeView>(IdTree);
         var paramBounds = ParamControls.SelectMany(p => p.Ids).Select(id => _map.TryGet(id, out var c) ? c.Bounds : Rectangle.Empty).Where(r => !r.IsEmpty).ToList();
         int bottom = visible.Count == 0 ? paramBounds.Max(r => r.Bottom) - 3 : paramBounds.Min(r => r.Top) - 2;
+        if (UsesNumber)
+        {
+            bottom = _resetByFolder.Top - 2;
+        }
         tree.Height = bottom - tree.Top;
         // 「高度なリネーム (選択されたメニュー項目)」は、項目を選ぶとリンクの青、選んでいないと灰色
         _map[1032].ForeColor = Selected is null ? SystemColors.GrayText : SystemColors.HotTrack;
