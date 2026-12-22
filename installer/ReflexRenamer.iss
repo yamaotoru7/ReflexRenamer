@@ -7,7 +7,7 @@
 ; - アンインストールでは、オプションで登録したフォルダの右クリックメニューと「送る」の項目を取り除く。
 
 #ifndef AppVersion
-  #define AppVersion "0.1.3"
+  #define AppVersion "0.1.4"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\.work\publish"
