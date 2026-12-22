@@ -62,7 +62,7 @@ public sealed class RenameEngine
             return rows;
         }
 
-        // フォルダごとにリセットするときはフォルダ別に数える
+        // フォルダごとにリセットするときは、行き先のフォルダ別に数える
         var numbers = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
         {
@@ -73,15 +73,17 @@ public sealed class RenameEngine
                 continue;
             }
 
-            string key = (_options.NumberGroupKey?.Invoke(item) ?? "") + "|" + (_options.ResetNumberByFolder ? item.DirectoryPath : "");
+            bool changed = !ReferenceEquals(replaced, item.Name);
+            string tagged = changed ? TagExpander.Expand(replaced, item, _options) : replaced;
+            string key = (_options.NumberGroupKey?.Invoke(item) ?? "") + "|" + (_options.ResetNumberByFolder ? DestinationFolder(item, tagged) : "");
             long number = numbers.TryGetValue(key, out var n) ? n : _options.NumberStart;
             numbers[key] = number + _options.NumberStep;
 
             string newName = replaced;
-            if (!ReferenceEquals(replaced, item.Name))
+            if (changed)
             {
                 // 連番はスクリプトより先に展開する（オリジナル版の実測：golden script-order の so-number-before、so-number-start）
-                string? expanded = NumberExpander.Expand(TagExpander.Expand(replaced, item, _options), number, _options, randomDigits: _options.Script is null);
+                string? expanded = NumberExpander.Expand(tagged, number, _options, randomDigits: _options.Script is null);
                 if (_options.Script is { } script)
                 {
                     expanded = EvaluateScript(script, expanded);
@@ -91,6 +93,19 @@ public sealed class RenameEngine
             rows.Add(new PreviewRow(item, newName));
         }
         return rows;
+    }
+
+    /// <summary>
+    /// 「フォルダごとにリセット」で数える単位。名前に <c>/</c> があれば振り分け先のフォルダ、なければ今のフォルダ。
+    /// 連番（<c>?</c>）と乱数（<c>*</c>）は展開する前の形で比べるので、フォルダ名に連番を使っても 1 件ごとにリセットされない。
+    /// スクリプトを使うときは、評価するまで行き先が分からない（<c>/</c> は割り算にも使う）ので、今のフォルダで数える。
+    /// </summary>
+    private string DestinationFolder(FileItem item, string tagged)
+    {
+        int slash = _options.Script is null ? tagged.LastIndexOf('/') : -1;
+        return slash < 0
+            ? item.DirectoryPath
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(item.DirectoryPath, ReplaceInvalidChars(tagged[..(slash + 1)]).Replace('/', '\\'))));
     }
 
     /// <summary>スクリプトを評価する。エラーなら null（オリジナル版はその項目の名前を変えない。explore-typical の digit：ＡＢＣ１２３.txt）。</summary>

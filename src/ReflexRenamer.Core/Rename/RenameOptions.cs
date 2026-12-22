@@ -34,7 +34,7 @@ public sealed record RenameOptions
 
     public NumberType NumberType { get; init; } = NumberType.Decimal;
 
-    /// <summary>「フォルダごとにリセット」。フォルダが変わるたびに連番を開始番号に戻す。</summary>
+    /// <summary>「フォルダごとにリセット」。フォルダ（振り分けるときは行き先のフォルダ）ごとに、連番を開始番号から振る。</summary>
     public bool ResetNumberByFolder { get; init; }
 
     /// <summary>一覧をグループ表示しているとき、グループが変わるたびに連番を戻すためのキー。null ならグループなし。</summary>

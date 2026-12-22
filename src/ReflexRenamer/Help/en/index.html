@@ -138,7 +138,7 @@
 <p>A <code>?</code> in the replace inserts a sequential number at that position. The number of <code>?</code> characters sets the number of digits (<code>???</code> gives <code>000</code>, <code>001</code>, …).</p>
 <ul>
   <li><strong>Start and Step</strong>: the first number and the increment. The default is to start at 0 and increase by 1.</li>
-  <li><strong>Reset by each folder</strong>: when subfolders are included, numbering restarts whenever the folder changes.</li>
+  <li><strong>Reset by each folder</strong>: when subfolders are included, numbering restarts from the start number in each folder. When items are moved into other folders, each destination folder is numbered separately.</li>
   <li><strong>Number type</strong>: the button to the right of the numbering box lets you choose Decimal digit, Hexadecimal digit or Alphabetically.</li>
 </ul>
 <p>Numbers are assigned in the order of the list. The list is sorted the same way as File Explorer (folders first, numeric parts compared by value). Click a column header to sort, or use "Shuffle" in the column header context menu to sort randomly.</p>
@@ -211,7 +211,7 @@
 <p>In Rename and TagRename, you can edit the "New Name" in the list by hand. Select an item and press <kbd>F2</kbd>, or click the new name. While editing, press <kbd>↑</kbd> or <kbd>↓</kbd> to move to the row above or below.</p>
 
 <h3 id="tips-distribute">Sorting into folders</h3>
-<p>If the replace (the format in TagRename) contains a relative path with <code>..</code> or <code>/</code>, folders are created and the items are moved into them. When numbering, check "Reset by each folder" to restart from 1 in each destination folder.</p>
+<p>If the replace (the format in TagRename) contains a relative path with <code>..</code> or <code>/</code>, folders are created and the items are moved into them. When numbering, check "Reset by each folder" to restart from the start number in each destination folder (with a script, in each original folder).</p>
 <p>Example: sort photos into folders per date taken, one level up (replace <code>../\Y-\m-\d/\0</code>)</p>
 <pre><code>Pictures\camera\IMG001.jpg  →  Pictures\2024-05-01\IMG001.jpg
 Pictures\camera\IMG002.jpg  →  Pictures\2024-05-01\IMG002.jpg
