@@ -11,7 +11,8 @@ public sealed record CollectOptions
 
     /// <summary>
     /// ワイルドカード。<c>;</c> で区切って複数指定でき、区切りごとに順に列挙する（重複も残す）。
-    /// <c>.</c> を含まない語は拡張子とみなす（<c>jpg</c> は <c>*.jpg</c>）。サブフォルダをたどらないときはフォルダにも適用する。
+    /// <c>.</c> を含まない語は拡張子とみなす（<c>jpg</c> は <c>*.jpg</c>）。
+    /// フォルダには書いたとおりに適用する（<c>su*</c> は su で始まるフォルダ）。
     /// </summary>
     public string Filter { get; init; } = "*";
 
@@ -31,8 +32,9 @@ public sealed record CollectOptions
 /// 指定フォルダからリネーム対象の一覧を集める。構成はオリジナル版の実測に合わせ、各フォルダの中の並びは <see cref="CollectOptions.Order"/> で決める。
 /// <list type="bullet">
 /// <item>サブフォルダをたどらないときは、フィルタの区切りごとに、Order の順（エクスプローラー順ではフォルダーが先、オリジナル版の順ではフォルダとファイルを混ぜて NTFS の列挙順）</item>
-/// <item>たどるときは、各フォルダの中でサブフォルダ（フィルタに関係なくすべて）、フィルタの区切りごとのファイルの順に並べ、そのあとでサブフォルダの中へ深さ優先で潜る</item>
+/// <item>たどるときは、各フォルダの中でサブフォルダ、ファイルの順（どちらもフィルタの区切りごと）に並べ、そのあとでサブフォルダの中へ深さ優先で潜る（フィルタに一致しないフォルダの中もたどる）</item>
 /// </list>
+/// フォルダへのフィルタはオリジナル版と違う。オリジナル版は、<c>.</c> を含まない語をフォルダにも拡張子として適用し、たどるときはフォルダをすべて出す。
 /// </summary>
 public static class FileCollector
 {
@@ -52,7 +54,7 @@ public static class FileCollector
             {
                 foreach (var entry in entries)
                 {
-                    if ((entry is DirectoryInfo ? options.Folders : options.Files) && filter.IsMatch(entry.Name))
+                    if ((entry is DirectoryInfo ? options.Folders : options.Files) && filter.IsMatch(entry))
                     {
                         result.Add(ToItem(entry));
                     }
@@ -62,15 +64,15 @@ public static class FileCollector
         return result;
     }
 
-    private static void CollectRecursive(DirectoryInfo dir, CollectOptions options, List<Regex> filters, int level, List<FileItem> result)
+    private static void CollectRecursive(DirectoryInfo dir, CollectOptions options, List<NameFilter> filters, int level, List<FileItem> result)
     {
         var entries = Entries(dir, options).ToList();
         var subdirs = entries.OfType<DirectoryInfo>().ToList();
-        foreach (var d in subdirs)
+        if (options.Folders)
         {
-            if (options.Folders)
+            foreach (var filter in filters)
             {
-                result.Add(ToItem(d));
+                result.AddRange(subdirs.Where(filter.IsMatch).Select(ToItem));
             }
         }
         if (options.Files)
@@ -80,7 +82,7 @@ public static class FileCollector
             {
                 foreach (var f in files)
                 {
-                    if (filter.IsMatch(f.Name))
+                    if (filter.IsMatch(f))
                     {
                         result.Add(ToItem(f));
                     }
@@ -145,26 +147,30 @@ public static class FileCollector
         return result;
     }
 
-    private static bool Accepts(FileSystemInfo entry, CollectOptions options, List<Regex> filters) =>
-        entry is DirectoryInfo
-            ? options.Folders
-            : options.Files && filters.Any(f => f.IsMatch(entry.Name));
+    private static bool Accepts(FileSystemInfo entry, CollectOptions options, List<NameFilter> filters) =>
+        (entry is DirectoryInfo ? options.Folders : options.Files) && filters.Any(f => f.IsMatch(entry));
+
+    /// <summary>フィルタの区切り 1 つ分。ファイルとフォルダでパターンが違うことがある。</summary>
+    private sealed record NameFilter(Regex File, Regex Folder)
+    {
+        public bool IsMatch(FileSystemInfo entry) => (entry is DirectoryInfo ? Folder : File).IsMatch(entry.Name);
+    }
 
     /// <summary>
     /// フィルタ欄の文字列を区切りごとのパターンにする。空なら <c>*</c>。
     /// <c>.</c> を含まない語は、<c>*</c> 以外なら前に <c>*.</c> を付けて拡張子の指定にする（オリジナル版の実測：<c>a*</c> は <c>a.jpg</c> に一致しない）。
+    /// フォルダ名にはふつう拡張子がないので、フォルダには書いたとおりのパターンを使う（移植版独自）。
     /// </summary>
-    public static List<Regex> ParseFilter(string filter)
+    private static List<NameFilter> ParseFilter(string filter)
     {
         var patterns = filter
             .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(p => p == "*" || p.Contains('.') ? p : "*." + p)
             .ToList();
         if (patterns.Count == 0)
         {
             patterns.Add("*");
         }
-        return patterns.Select(ToFindPattern).ToList();
+        return patterns.Select(p => new NameFilter(ToFindPattern(p == "*" || p.Contains('.') ? p : "*." + p), ToFindPattern(p))).ToList();
     }
 
     /// <summary>

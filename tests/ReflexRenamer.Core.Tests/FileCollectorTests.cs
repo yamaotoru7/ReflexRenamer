@@ -54,7 +54,7 @@ public sealed class FileCollectorTests : IDisposable
         Assert.Equal("sub,a.jpg,b.txt,file2.txt,file10.txt", string.Join(",", items.Select(i => i.Name)));
     }
 
-    // 以下はオリジナル版の実測（compare explore-target-filter）に合わせたフィルタの規則
+    // 以下はオリジナル版の実測（compare explore-target-filter）に合わせたフィルタの規則。フォルダへの適用だけはオリジナル版と違い、書いたとおりの名前で絞る
 
     [Theory]
     [InlineData("*", "a.jpg,b.txt,file10.txt,file2.txt,sub")]
@@ -65,8 +65,11 @@ public sealed class FileCollectorTests : IDisposable
     [InlineData("*.TXT;*.txt", "b.txt,file10.txt,file2.txt,b.txt,file10.txt,file2.txt")]
     [InlineData("*;*.jpg", "a.jpg,b.txt,file10.txt,file2.txt,sub,a.jpg")]
     [InlineData("a*", "")]
-    [InlineData("sub", "")]
-    [InlineData("su*", "")]
+    [InlineData("sub", "sub")]
+    [InlineData("su*", "sub")]
+    [InlineData("SU?", "sub")]
+    [InlineData("su", "")]
+    [InlineData("txt;su*", "b.txt,file10.txt,file2.txt,sub")]
     [InlineData("?.txt;", "b.txt")]
     public void FilterIsListedPerPatternAndAppliesToFolders(string filter, string expected)
     {
@@ -75,11 +78,25 @@ public sealed class FileCollectorTests : IDisposable
     }
 
     [Fact]
-    public void RecursiveListsAllFoldersAndFilesPerPattern()
+    public void RecursiveAppliesFilterToFoldersButLooksInsideAll()
     {
         var items = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Recursive = true, Filter = "*.txt;*.jpg", Order = FileOrder.Ntfs });
-        Assert.Equal("sub,b.txt,file10.txt,file2.txt,a.jpg,c.txt", string.Join(",", items.Select(i => i.Name)));
+        Assert.Equal("b.txt,file10.txt,file2.txt,a.jpg,c.txt", string.Join(",", items.Select(i => i.Name)));
         var none = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Recursive = true, Filter = "x*", Order = FileOrder.Ntfs });
-        Assert.Equal("sub", string.Join(",", none.Select(i => i.Name)));
+        Assert.Empty(none);
+        // 一致しないフォルダ（sub）の中でも、一致するフォルダは出る
+        Directory.CreateDirectory(Path.Combine(_dir, "sub", "deep"));
+        var deep = FileCollector.Collect(_dir, new CollectOptions { Folders = true, Recursive = true, Filter = "de*" });
+        Assert.Equal(["deep"], deep.Select(i => i.Name));
+    }
+
+    [Theory]
+    [InlineData("*", "sub")]
+    [InlineData("su*", "sub")]
+    [InlineData("*.txt", "")]
+    public void SpecifiedFolderIsFiltered(string filter, string expected)
+    {
+        var items = FileCollector.CollectSpecified([Path.Combine(_dir, "sub")], new CollectOptions { Folders = true, Filter = filter });
+        Assert.Equal(expected, string.Join(",", items.Select(i => i.Name)));
     }
 }
